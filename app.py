@@ -358,14 +358,14 @@ def _synthetic_patch_ring(lon: float, lat: float, area_ha: float, index: int) ->
 def build_region_map(
     region_rings: list[np.ndarray], box_df: pd.DataFrame, forest_df: pd.DataFrame | None = None
 ) -> go.Figure:
-    """Interactive, pannable/zoomable region map (no Mapbox token required)."""
+    """Interactive region map using Plotly's MapLibre renderer."""
     fig = go.Figure()
 
     for ring in region_rings:
         if ring.size == 0 or ring.shape[1] < 2:
             continue
         fig.add_trace(
-            go.Scattermapbox(
+            go.Scattermap(
                 lon=ring[:, 0], lat=ring[:, 1],
                 mode="lines", fill="toself",
                 fillcolor="rgba(45, 106, 79, 0.12)",
@@ -400,7 +400,7 @@ def build_region_map(
             f"Species: {row['species']}"
         )
         fig.add_trace(
-            go.Scattermapbox(
+            go.Scattermap(
                 lon=ring[:, 0],
                 lat=ring[:, 1],
                 mode="lines",
@@ -414,7 +414,7 @@ def build_region_map(
         )
 
     fig.add_trace(
-        go.Scattermapbox(
+        go.Scattermap(
             lon=map_df["lon"], lat=map_df["lat"],
             mode="markers+text",
             marker=dict(size=18, color=WOOD_ACCENT, opacity=0.90),
@@ -428,7 +428,7 @@ def build_region_map(
     )
 
     fig.update_layout(
-        mapbox=dict(
+        map=dict(
             style="carto-positron",
             center=dict(lat=float(box_df["lat"].mean()), lon=float(box_df["lon"].mean())),
             zoom=6.0,
