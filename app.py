@@ -19,13 +19,20 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+
+from timber_model.growth import forecast_tree_groups, standing_volume_per_ha
+from timber_model.simulate import (
+    aggregate_forecast,
+    deterministic_series_table,
+    run_monte_carlo,
+    summarize_simulations,
+)
 
 # =============================================================================
 # Design tokens — forest / earthy palette
@@ -440,32 +447,8 @@ def build_region_map(
     return fig
 
 # =============================================================================
-# Growth / volume model
+# Synthetic demo forest input
 # =============================================================================
-
-@dataclass(frozen=True)
-class SpeciesParams:
-    display_name: str
-    group: str
-    h_max: float
-    k_base: float
-    shape_m: float
-    form_factor: float
-    dbh_height_elasticity: float
-
-
-SPECIES_PARAMS: dict[str, SpeciesParams] = {
-    "Norway spruce": SpeciesParams(
-        display_name="Norway spruce", group="Conifer",
-        h_max=39.0, k_base=0.030, shape_m=1.55,
-        form_factor=0.45, dbh_height_elasticity=0.72,
-    ),
-    "Oak": SpeciesParams(
-        display_name="Oak", group="Broadleaf",
-        h_max=32.0, k_base=0.022, shape_m=1.35,
-        form_factor=0.48, dbh_height_elasticity=0.58,
-    ),
-}
 
 
 @st.cache_data
@@ -510,165 +493,6 @@ def make_synthetic_forest_boxes(start_year: int) -> pd.DataFrame:
     df["starting_volume_m3"] = df["starting_volume_m3_ha"] * df["area_ha"]
     return df
 
-
-def richards_top_height(age: np.ndarray | float, species: str, yield_class: int) -> np.ndarray | float:
-    """
-    Chapman-Richards-style top-height curve: H(age) = Hmax * (1 - exp(-k * age))^m
-
-    A toy growth curve. Yield class changes k, so higher productivity reaches
-    height faster.
-    """
-    p = SPECIES_PARAMS[species]
-    age_arr = np.maximum(np.asarray(age, dtype=float), 0.0)
-    yc_factor = 0.80 + 0.055 * float(yield_class)
-    k = p.k_base * yc_factor
-    return p.h_max * np.power(1.0 - np.exp(-k * age_arr), p.shape_m)
-
-
-def future_top_height_from_current(
-    current_height: float, current_age: float, future_age: float,
-    species: str, yield_class: int,
-) -> float:
-    """Use Richards curve increment from current age to future age, anchored to observed current height."""
-    curve_now = float(richards_top_height(current_age, species, yield_class))
-    curve_future = float(richards_top_height(future_age, species, yield_class))
-    increment = max(curve_future - curve_now, 0.0)
-    return max(current_height + increment, 0.1)
-
-
-def future_dbh_from_height(
-    current_dbh_cm: float, current_height_m: float, future_height_m: float, species: str,
-) -> float:
-    """Simple DBH response to top-height growth."""
-    p = SPECIES_PARAMS[species]
-    ratio = max(future_height_m, 0.1) / max(current_height_m, 0.1)
-    return max(current_dbh_cm * ratio ** p.dbh_height_elasticity, 0.1)
-
-
-def standing_volume_per_ha(
-    species: pd.Series | np.ndarray | list[str],
-    top_height_m: pd.Series | np.ndarray,
-    dbh_cm: pd.Series | np.ndarray,
-    stems_per_ha: pd.Series | np.ndarray,
-) -> np.ndarray:
-    """Approximate stand volume using tree form factor × basal area × height × stems."""
-    species_arr = np.asarray(species)
-    h = np.maximum(np.asarray(top_height_m, dtype=float), 0.1)
-    dbh_m = np.maximum(np.asarray(dbh_cm, dtype=float), 0.1) / 100.0
-    stems = np.maximum(np.asarray(stems_per_ha, dtype=float), 0.0)
-    form_factors = np.array([SPECIES_PARAMS[str(s)].form_factor for s in species_arr], dtype=float)
-    basal_area_tree = math.pi * (dbh_m / 2.0) ** 2
-    tree_volume = form_factors * basal_area_tree * h
-    return tree_volume * stems
-
-
-def forecast_tree_groups(input_df: pd.DataFrame, years: np.ndarray, start_year: int) -> pd.DataFrame:
-    """Run deterministic forecast for every synthetic tree group."""
-    rows = []
-    for _, row in input_df.iterrows():
-        species = row["species"]
-        yield_class = int(row["yield_class"])
-        area_ha = float(row["area_ha"])
-        planting_year = int(row["planting_year"])
-        current_age = max(start_year - planting_year, 1)
-        current_height = float(row["top_height_m"])
-        current_dbh = float(row["dbh_cm"])
-        stems = float(row["stems_per_ha"])
-
-        for year in years:
-            age = max(year - planting_year, 1)
-            height = future_top_height_from_current(current_height, current_age, age, species, yield_class)
-            dbh = future_dbh_from_height(current_dbh, current_height, height, species)
-            volume_m3_ha = standing_volume_per_ha([species], [height], [dbh], [stems])[0]
-            rows.append(
-                {
-                    "year": int(year),
-                    "region": row["region"],
-                    "forest_box": row["forest_box"],
-                    "tree_group_id": row["tree_group_id"],
-                    "species": species,
-                    "species_group": SPECIES_PARAMS[species].group,
-                    "area_ha": area_ha,
-                    "yield_class": yield_class,
-                    "top_height_m": height,
-                    "dbh_cm": dbh,
-                    "volume_m3_ha": volume_m3_ha,
-                    "volume_m3": volume_m3_ha * area_ha,
-                }
-            )
-    return pd.DataFrame(rows)
-
-
-def aggregate_forecast(forecast_df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    by_species = forecast_df.groupby(["year", "species"], as_index=False)["volume_m3"].sum()
-    total = forecast_df.groupby("year", as_index=False)["volume_m3"].sum()
-    return by_species, total
-
-
-def run_monte_carlo(
-    input_df: pd.DataFrame, years: np.ndarray, n: int, seed_value: int,
-    start_year: int, top_height_sigma_m: float, dbh_sigma_cm: float,
-) -> pd.DataFrame:
-    """Sample top height and DBH uncertainty, run forecast, and aggregate by species and total."""
-    rng = np.random.default_rng(seed_value)
-    all_summaries = []
-
-    th_sigma = np.maximum(input_df["top_height_sd_m"].to_numpy(dtype=float), 0.0)
-    # Scale component-specific uncertainty by sidebar factor relative to the synthetic default.
-    th_sigma = th_sigma * (top_height_sigma_m / 1.0)
-
-    for sim_id in range(n):
-        sample = input_df.copy()
-        sample["top_height_m"] = rng.normal(
-            loc=input_df["top_height_m"].to_numpy(dtype=float), scale=th_sigma
-        ).clip(0.1, None)
-        sample["dbh_cm"] = rng.normal(
-            loc=input_df["dbh_cm"].to_numpy(dtype=float), scale=dbh_sigma_cm
-        ).clip(1.0, None)
-
-        fc = forecast_tree_groups(sample, years, start_year)
-
-        by_species = fc.groupby(["year", "species"], as_index=False)["volume_m3"].sum()
-        by_species = by_species.rename(columns={"species": "series"})
-
-        total = fc.groupby("year", as_index=False)["volume_m3"].sum()
-        total["series"] = "Total"
-
-        sim_summary = pd.concat(
-            [
-                by_species[["year", "series", "volume_m3"]],
-                total[["year", "series", "volume_m3"]],
-            ],
-            ignore_index=True,
-        )
-        sim_summary["simulation"] = sim_id
-        all_summaries.append(sim_summary)
-
-    return pd.concat(all_summaries, ignore_index=True)
-
-
-def deterministic_series_table(by_species: pd.DataFrame, total_forecast: pd.DataFrame) -> pd.DataFrame:
-    """Return deterministic forecast in the same long format as the Monte Carlo output."""
-    species_series = by_species.rename(columns={"species": "series"})[["year", "series", "volume_m3"]]
-    total_series = total_forecast.copy()
-    total_series["series"] = "Total"
-    total_series = total_series[["year", "series", "volume_m3"]]
-    return pd.concat([species_series, total_series], ignore_index=True)
-
-
-def summarize_simulations(sims: pd.DataFrame) -> pd.DataFrame:
-    """Summarise Monte Carlo forecasts for each plotted series."""
-    return (
-        sims.groupby(["series", "year"])["volume_m3"]
-        .agg(
-            median="median",
-            p10=lambda x: np.percentile(x, 10),
-            p90=lambda x: np.percentile(x, 90),
-            p2_5=lambda x: np.percentile(x, 2.5),
-            p97_5=lambda x: np.percentile(x, 97.5),
-        )
-        .reset_index()
-    )
 
 # =============================================================================
 # Chart builders
