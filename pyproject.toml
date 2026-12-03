@@ -1,0 +1,29 @@
+[project]
+name = "timber-model"
+version = "0.1.0"
+description = "Synthetic timber forecasting and Monte Carlo uncertainty quantification."
+readme = "README.md"
+requires-python = ">=3.10"
+
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff",
+]
+
+[project.urls]
+Repository = "https://github.com/Shweta-Dalal/timber-forecast-uncertainty-dashboard"
+
+[tool.poetry]
+packages = [
+    { include = "timber_model" }
+]
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
