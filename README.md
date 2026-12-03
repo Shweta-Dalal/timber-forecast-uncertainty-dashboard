@@ -1,78 +1,120 @@
 # Timber Forecast Uncertainty Dashboard
 
-Live app: https://timber-forecast-uncertainty-dashboard-shwetadalal.streamlit.app
+**Live application:** [Streamlit Dashboard](https://timber-forecast-uncertainty-dashboard-shwetadalal.streamlit.app)
 
-This project is an interactive Streamlit dashboard showing how uncertainty in forest inventory inputs, such as top height and DBH, can propagate into timber-volume forecasts using Monte Carlo simulation.
+An interactive scientific dashboard demonstrating how measurement uncertainty in forest inventory inputs, such as top height and diameter at breast height (DBH), propagates into timber-volume forecasts using Monte Carlo simulation.
 
-The dashboard uses synthetic public-safe data for a Grand Est-style forest region in France. It demonstrates a simplified deterministic timber forecast, then adds input uncertainty to produce forecast bands for Norway spruce, oak, and total standing timber volume.
+The project includes a reusable Python package, `timber_model`, which separates scientific modelling and uncertainty propagation from the application interface.
 
-## What the dashboard demonstrates
+## Features
 
-- Synthetic forest input table with forest units, species, area, planting year, yield class, top height, DBH and starting volume.
-- Deterministic timber-volume forecast.
-- Monte Carlo propagation of uncertainty in top height and DBH.
-- Comparison of deterministic forecast curves and uncertainty bands for Norway spruce, oak and total regional volume.
-- Reproducible app packaging with Streamlit and GitHub Actions
+- Deterministic timber-volume forecasting.
+- Monte Carlo propagation of measurement uncertainty.
+- Reproducible simulations using configurable random seeds.
+- Percentile-based uncertainty bands (80% and 95%).
+- Interactive geographical and statistical visualisations.
+- Independently installable scientific Python library.
 
-## Project structure
+## Installation
+
+The scientific package requires Python >= 3.10, NumPy and pandas.
+
+Install directly from GitHub:
+
+```bash
+python -m pip install git+https://github.com/Shweta-Dalal/timber-forecast-uncertainty-dashboard.git
+```
+
+Alternatively, clone the repository and install locally:
+
+```bash
+git clone https://github.com/Shweta-Dalal/timber-forecast-uncertainty-dashboard.git
+cd timber-forecast-uncertainty-dashboard
+python -m pip install .
+```
+
+## Usage
+
+The scientific functions can be used independently of Streamlit:
+
+```python
+from timber_model.growth import forecast_tree_groups
+from timber_model.simulate import (
+    run_monte_carlo,
+    summarize_simulations,
+)
+
+forecast = forecast_tree_groups(
+    forest, years, start_year=2026
+)
+
+simulations = run_monte_carlo(
+    input_df=forest,
+    years=years,
+    n=100,
+    seed_value=42,
+    start_year=2026,
+    top_height_sigma_m=1.0,
+    dbh_sigma_cm=1.0,
+)
+
+summary = summarize_simulations(simulations)
+```
+
+Here, `forest` is a pandas DataFrame containing the forest inventory measurements, and `years` contains the forecast years.
+
+## Run the Dashboard
+
+From the repository directory, within an active Python environment:
+
+```bash
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+The application is also deployed through Streamlit Community Cloud.
+
+## Project Structure
 
 ```text
 .
 ├── app.py
-├── requirements.txt
-├── requirements-dev.txt
-├── .streamlit/config.toml
+├── timber_model/
+│   ├── __init__.py
+│   ├── growth.py
+│   └── simulate.py
+├── tests/
 ├── .github/workflows/ci.yml
-├── tests/test_app_static.py
+├── .streamlit/config.toml
+├── pyproject.toml
+├── poetry.lock
+├── requirements.txt
 └── README.md
 ```
 
-## Run locally
+- `growth.py`: Deterministic growth modelling and standing-volume calculations.
+- `simulate.py`: Monte Carlo simulation, forecast aggregation and statistical summaries.
+- `app.py`: User interface, synthetic data and interactive visualisations.
 
-Create and activate a virtual environment, then install the dependencies.
+## Development
+
+Dependency management and packaging are handled using Poetry.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # macOS/Linux
-# .venv\Scripts\activate   # Windows PowerShell
+# Install the package and development dependencies
+poetry install --extras dev
 
-python -m pip install --upgrade pip
-pip install -r requirements.txt -r requirements-dev.txt
-streamlit run app.py
+# Run automated tests
+poetry run python -m pytest
+
+# Build wheel and source distributions
+poetry build
 ```
 
-The app should open at `http://localhost:8501`.
+Continuous integration is implemented using GitHub Actions, with automated syntax and pytest checks on pushes and pull requests to `main`.
 
+## Limitations
 
-## Deploy on Streamlit Community Cloud
+The project uses synthetic forest inventory data and simplified growth equations. Top-height and DBH measurement uncertainties are sampled independently.
 
-1. Push this repository to GitHub.
-2. Go to Streamlit Community Cloud.
-3. Create a new app from the GitHub repository.
-4. Select:
-   - Repository: this project repository
-   - Branch: `main`
-   - Main file path: `app.py`
-5. Deploy.
-
-Streamlit Community Cloud uses the GitHub repository and `requirements.txt`.
-
-## Continuous integration
-
-The GitHub Actions workflow in `.github/workflows/ci.yml` runs on pushes and pull requests to `main`.
-
-It performs:
-
-1. Python dependency installation.
-2. Python syntax compilation.
-3. Static tests with `pytest`.
-
-This gives the repository visible evidence of basic CI and containerisation.
-
-## Portfolio/CV wording
-
-> Built and deployed a Streamlit dashboard for timber-forecast uncertainty propagation using synthetic forest inventory inputs, Monte Carlo simulation and GitHub Actions CI checks.
-
-## Notes
-
-All values, regions and tree groups are synthetic and designed for demonstration only.
+The software is intended for demonstration and educational purposes, rather than operational timber forecasting.

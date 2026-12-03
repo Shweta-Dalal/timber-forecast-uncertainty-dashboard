@@ -6,3 +6,7 @@ venv/
 env/
 .DS_Store
 .streamlit/secrets.toml
+# Python packaging artifacts
+dist/
+build/
+*.egg-info/
